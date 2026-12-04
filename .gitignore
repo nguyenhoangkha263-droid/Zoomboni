@@ -1,0 +1,12 @@
+﻿# Build directory (keep HEX files only)
+build/*
+!build/*.hex
+
+# Tools
+tools/openocd/
+tools/stm8-gdb/
+tools/zadig.exe
+
+# Temporary files
+*.tmp
+.DS_Store

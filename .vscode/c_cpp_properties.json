@@ -1,0 +1,20 @@
+{
+    "configurations": [
+        {
+            "name": "STM8-SDCC",
+            "includePath": [
+                "${workspaceFolder}/**",
+                "${workspaceFolder}/inc",
+                "C:/Program Files/SDCC/include"
+            ],
+            "defines": [
+                "STM8S003",
+                "__SDCC"
+            ],
+            "compilerPath": "C:/Program Files/SDCC/bin/sdcc.exe",
+            "cStandard": "c11",
+            "intelliSenseMode": "windows-gcc-x64"
+        }
+    ],
+    "version": 4
+}
