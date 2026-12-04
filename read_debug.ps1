@@ -34,11 +34,11 @@ function Read-DebugVar {
     # 0x0082: RUN_COUNT
     # 0x0084: ADC1_RAW (PD5: 0 - 1023)
     # 0x0086: ADC2_RAW (PD6: 0 - 1023)
-    # 0x0088: FAN_DUTY_PCT (0% hoac 30% - 100%)
+    # 0x0088: FAN_DUTY_PCT (0% hoac 5% - 100%)
     # 0x008A: FAN_STATE (1 = Quay, 0 = Dung)
     # 0x008C: MOTOR_STATE (1 = TOI, 0 = DUNG, 2 = LUI)
     # 0x008E: MOTOR_REMAIN_SEC (3, 2, 1)
-    $tclCmd = "init; halt; wait_halt 200; echo [read_memory 0x0080 16 8]; resume; shutdown"
+    $tclCmd = "init; halt; wait_halt 50; echo [read_memory 0x0080 16 8]; resume; shutdown"
     $output = & $OpenOCD -s "$ScriptsDir" -f interface/stlink.cfg -f target/stm8s003.cfg -c $tclCmd 2>&1
     
     $strLines = $output | ForEach-Object { $_.ToString() }
@@ -70,10 +70,10 @@ function Read-DebugVar {
 
             Write-Host "[$timestamp] " -NoNewline -ForegroundColor DarkGray
             
-            # Hien thi ADC1 & PWM Quat
+            # Hien thi ADC1 & PWM Quat qua MX1508
             Write-Host "ADC1(PD5): " -NoNewline -ForegroundColor Cyan
             Write-Host ("{0,4} ({1}V) " -f $adc1Raw, $v1) -NoNewline -ForegroundColor White
-            Write-Host "-> [QUAT PD2]: " -NoNewline -ForegroundColor White
+            Write-Host "-> [QUAT MX1508]: " -NoNewline -ForegroundColor White
             if ($fanDuty -eq 0) {
                 Write-Host "DUNG (0%)  $barFan " -NoNewline -ForegroundColor DarkGray
             } elseif ($fanDuty -eq 100) {
@@ -86,16 +86,13 @@ function Read-DebugVar {
             Write-Host "| ADC2(PD6): " -NoNewline -ForegroundColor Yellow
             Write-Host ("{0,4} ({1}V) " -f $adc2Raw, $v2) -NoNewline -ForegroundColor White
 
-            # Hien thi trang thai Dong co L9110S & MX1508
-            Write-Host "| [DONG CO]: " -NoNewline -ForegroundColor DarkCyan
+            # Hien thi trang thai Dong co L9110S
+            Write-Host "| [DONG CO L9110S]: " -NoNewline -ForegroundColor DarkCyan
             if ($motorState -eq 1) {
-                Write-Host "TOI " -NoNewline -ForegroundColor Green
-                Write-Host "(con $($motorRemain)s)" -ForegroundColor Cyan
-            } elseif ($motorState -eq 2) {
-                Write-Host "LUI " -NoNewline -ForegroundColor Magenta
+                Write-Host "CHAY " -NoNewline -ForegroundColor Green
                 Write-Host "(con $($motorRemain)s)" -ForegroundColor Cyan
             } else {
-                Write-Host "DUNG" -NoNewline -ForegroundColor Yellow
+                Write-Host "DUNG " -NoNewline -ForegroundColor Yellow
                 Write-Host "(con $($motorRemain)s)" -ForegroundColor DarkGray
             }
             return
@@ -107,10 +104,10 @@ function Read-DebugVar {
 }
 
 Write-Host "==========================================================================================" -ForegroundColor Cyan
-Write-Host "       STM8S003 REAL-TIME SYSTEM: BIEN TRO 1 (PD5) & 2 (PD6) + PWM QUAT + DONG CO         " -ForegroundColor Cyan
-Write-Host "   - ADC1 (PD5): Bien tro 1 dieu khien Quat | ADC2 (PD6): Bien tro 2                      " -ForegroundColor White
-Write-Host "   - Quy tac Quat: ADC1 < 300 -> DUNG (0%); ADC1 = 300..1000 -> Quay 30%..100%           " -ForegroundColor White
-Write-Host "   - Dong co MX1508 & L9110S: Chay dong bo chu ky 12 giay: Toi 3s, Dung 3s, Lui 3s, Dung 3s" -ForegroundColor White
+Write-Host "       STM8S003 REAL-TIME SYSTEM: BIEN TRO 1 & 2 + QUAT MX1508 + DONG CO L9110S           " -ForegroundColor Cyan
+Write-Host "   - ADC1 (PD5): Bien tro 1 dieu khien Quat DC qua IC MX1508 (INA=PC4, INB=PC3)          " -ForegroundColor White
+Write-Host "   - Quy tac Quat: ADC1 < 50 -> DUNG (0%); ADC1 = 50..1000 -> Quay 5%..100%             " -ForegroundColor White
+Write-Host "   - ADC2 (PD6): Bien tro 2 xoay len >= 1015 kich hoat Dong co L9110S chay 10 giay       " -ForegroundColor White
 Write-Host "==========================================================================================" -ForegroundColor Cyan
 
 if ($Watch) {

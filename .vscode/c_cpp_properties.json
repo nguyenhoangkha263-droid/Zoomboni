@@ -9,7 +9,8 @@
             ],
             "defines": [
                 "STM8S003",
-                "__SDCC"
+                "__SDCC",
+                "__interrupt(x)="
             ],
             "compilerPath": "C:/Program Files/SDCC/bin/sdcc.exe",
             "cStandard": "c11",

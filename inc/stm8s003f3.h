@@ -10,6 +10,13 @@
 #include <stdint.h>
 
 /* ========================================================================== */
+/* Tương thích VS Code IntelliSense với từ khóa riêng của SDCC                */
+/* ========================================================================== */
+#if defined(__INTELLISENSE__) || !defined(__SDCC)
+#define __interrupt(x)
+#endif
+
+/* ========================================================================== */
 /* Clock System Registers (Base: 0x50C0)                                      */
 /* ========================================================================== */
 #define CLK_ICKR            (*(volatile uint8_t *)(0x50C0)) /* Internal clock register */
