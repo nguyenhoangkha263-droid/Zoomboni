@@ -102,39 +102,39 @@ Chạy lệnh:
 
 | Chân MCU | Chân TSSOP20 | Chức năng cấu hình | Chế độ GPIO / Ngoại vi | Ghi chú thiết bị kết nối |
 | :--- | :--- | :--- | :--- | :--- |
-| **PC3** | Pin 13 | `INB` | Output Push-Pull | Chân INB của IC MX1508 (Động cơ 2: Tới 3s, Dừng 3s, Lùi 3s, Dừng 3s) |
-| **PC4** | Pin 14 | `INA` | Output Push-Pull | Chân INA của IC MX1508 (Động cơ 2: Chạy đồng bộ với L9110S) |
-| **PC5** | Pin 15 | `IN2` | Output Push-Pull | Chân IN2 của IC L9110S (Động cơ 3: Điều khiển động cơ 2 chiều) |
-| **PC6** | Pin 16 | `IN1` | Output Push-Pull | Chân IN1 của IC L9110S (Động cơ 3: Tới 3s, Dừng 3s, Lùi 3s, Dừng 3s) |
-| **PC7** | Pin 17 | `LED` | Output Push-Pull | LED báo trạng thái MCU |
-| **PD2** | Pin 19 | `Động cơ quạt` | Output Push-Pull | PWM Timer 4: Điều khiển tốc độ quạt theo Biến trở 1 (PD5) |
-| **PD3** | Pin 20 | `Buzzer` | Output Push-Pull | Còi báo / phát tần số (Default LOW) |
+| **PC3** | Pin 13 | `INB` | Output Push-Pull (10 MHz) | Chân INB của IC MX1508 (Động cơ Quạt) |
+| **PC4** | Pin 14 | `INA` | Output Push-Pull (10 MHz) | Chân INA của IC MX1508 (Động cơ Quạt băm xung PWM 100 Hz) |
+| **PC5** | Pin 15 | `IN2` | Output Push-Pull (10 MHz) | Chân IN2 của IC L9110S (Động cơ Di chuyển) |
+| **PC6** | Pin 16 | `IN1` | Output Push-Pull (10 MHz) | Chân IN1 của IC L9110S (Động cơ Di chuyển băm xung PWM 100 Hz) |
+| **PC7** | Pin 17 | `LED` | Output Push-Pull (2 MHz) | Heartbeat LED (chớp tắt đều mỗi 500ms báo trạng thái MCU) |
+| **PD2** | Pin 19 | `Mosfet dự phòng` | Output Push-Pull | Mặc định LOW |
+| **PD3** | Pin 20 | `Buzzer` | Output Push-Pull | Còi báo / phát tần số (Mặc định LOW) |
 | **PD4** | Pin 1 | `IR Sensor` | Input with Pull-up | Cảm biến hồng ngoại phát hiện vật cản |
-| **PD5** | Pin 2 | `Biến trở 1` | Analog Input (AIN5) | Đọc ADC điều khiển tốc độ Động cơ quạt (0 - 1023) |
-| **PD6** | Pin 3 | `Biến trở 2` | Analog Input (AIN6) | Kích hoạt Động cơ L9110S: giảm <= 950 rồi tăng >= 1015 |
+| **PD5** | Pin 2 | `Biến trở 1` | Analog Input (AIN5) | Đọc ADC điều khiển tốc độ **Động cơ Quạt** (0 -> 1020 ADC: 0% -> 100%) |
+| **PD6** | Pin 3 | `Biến trở 2` | Analog Input (AIN6) | Đọc ADC điều khiển tốc độ **Động cơ Di chuyển** (0 -> 1020 ADC: 0% -> 100%) |
 | **PD1** | Pin 18 | `SWIM` | Giao tiếp nạp / Debug | Nối với chân SWIM của ST-Link V2 |
 
 ---
 
-## Quy luật điều khiển Động cơ quạt (PD2) bằng Biến trở 1 (PD5)
+## Quy luật điều khiển Động cơ Quạt (Fan Motor - IC MX1508) bằng Biến trở 1 (PD5)
 
-- **Ngưỡng tắt (`ADC1 < 300`):** Động cơ quạt **DỪNG HOÀN TOÀN** (`Duty = 0%`).
-- **Ngưỡng điều tốc tuyến tính (`300 <= ADC1 <= 1000`):**
-  - Khi bắt đầu đạt `300`: Động cơ bắt đầu quay với **30% công suất** (`Duty = 30%`).
-  - Khi tăng dần từ `300` lên `1000`: Công suất tăng dần tuyến tính từ `30%` lên `100%`.
-  - Công thức tính: `Duty(%) = 30 + (ADC1 - 300) / 10`.
-- **Ngưỡng tối đa (`ADC1 > 1000`):** Động cơ quạt quay **FULL 100% công suất** (`Duty = 100%`).
-- **Tần số PWM:** `100 Hz` (chu kỳ 10ms) được tạo bằng ngắt phần cứng Timer 4 (100 µs/tick) giúp động cơ quay êm, MOSFET không bị nóng và hoàn toàn không làm trễ hay treo hệ thống!
+- **Dải điều tốc:** `0 => 1020 ADC` tương ứng `0% -> 100% công suất` (PWM Duty Cycle).
+- **Vùng dừng hẳn (`ADC1 <= 5`):** Động cơ quạt **DỪNG HOÀN TOÀN** (`Duty = 0%`, INA = 0, INB = 0).
+- **Vùng điều tốc tuyến tính (`0 < ADC1 < 1020`):**
+  - Công thức tính: `Duty(%) = (ADC1 * 100) / 1020`.
+- **Ngưỡng tối đa (`ADC1 >= 1020`):** Động cơ quạt quay **FULL 100% công suất** (`Duty = 100%`).
+- **Tần số PWM:** `100 Hz` (chu kỳ 10ms) được tạo bằng ngắt phần cứng Timer 4 (100 µs/tick với 100 cấp độ mịn 0 - 100%), hoạt động non-blocking 100%.
 
 ---
 
-## Quy luật điều khiển Động cơ L9110S bằng Biến trở 2 (PD6)
+## Quy luật điều khiển Động cơ Di chuyển (Drive Motor - IC L9110S) bằng Biến trở 2 (PD6)
 
-- **Cơ chế kích hoạt (Edge Trigger with Hysteresis):**
-  - **Bước 1 (Arming):** Xoay biến trở 2 để giá trị ADC2 giảm về **$\le 950$** $\rightarrow$ Hệ thống chuyển sang trạng thái sẵn sàng kích hoạt.
-  - **Bước 2 (Trigger):** Xoay biến trở 2 tăng lên trên **$\ge 1015$** $\rightarrow$ Kích hoạt động cơ L9110S quay trong **10 giây**.
-- **Kết thúc 10 giây:** Động cơ L9110S **dừng hẳn**.
-- **Điều kiện để quay tiếp:** Người dùng phải xoay biến trở về lại mức $\le 950$ (để arm lại) rồi mới xoay lên $\ge 1015$. Giữ nguyên ở mức cao sẽ không làm động cơ chạy lại.
+- **Dải điều tốc:** `0 => 1020 ADC` tương ứng `0% -> 100% công suất` (PWM Duty Cycle).
+- **Vùng dừng hẳn (`ADC2 <= 5`):** Động cơ di chuyển **DỪNG HOÀN TOÀN** (`Duty = 0%`, IN1 = 0, IN2 = 0).
+- **Vùng điều tốc tuyến tính (`0 < ADC2 < 1020`):**
+  - Công thức tính: `Duty(%) = (ADC2 * 100) / 1020`.
+- **Ngưỡng tối đa (`ADC2 >= 1020`):** Động cơ di chuyển chạy **FULL 100% công suất** (`Duty = 100%`).
+- **Tần số PWM:** `100 Hz` đồng bộ từ ngắt Timer 4.
 
 ---
 

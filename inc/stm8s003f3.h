@@ -154,6 +154,31 @@
 #define UART1_CR2_REN       (1 << 2) /* Receiver enable */
 
 /* ========================================================================== */
+/* Flash & Data EEPROM Registers (Base: 0x505A)                               */
+/* ========================================================================== */
+#define FLASH_CR1           (*(volatile uint8_t *)(0x505A)) /* Flash control register 1 */
+#define FLASH_CR2           (*(volatile uint8_t *)(0x505B)) /* Flash control register 2 */
+#define FLASH_NCR2          (*(volatile uint8_t *)(0x505C)) /* Flash complementary control register 2 */
+#define FLASH_FPR           (*(volatile uint8_t *)(0x505D)) /* Flash protection register */
+#define FLASH_NFPR          (*(volatile uint8_t *)(0x505E)) /* Flash complementary protection register */
+#define FLASH_IAPSR         (*(volatile uint8_t *)(0x505F)) /* Flash in-application programming status register */
+#define FLASH_PUKR          (*(volatile uint8_t *)(0x5062)) /* Flash program memory unprotection register */
+#define FLASH_DUKR          (*(volatile uint8_t *)(0x5064)) /* Flash data EEPROM unprotection register */
+
+/* FLASH_IAPSR Bit Masks */
+#define FLASH_IAPSR_DUL     (1 << 3) /* Data EEPROM unlocked flag */
+#define FLASH_IAPSR_EOP     (1 << 2) /* End of programming (write / erase) flag */
+#define FLASH_IAPSR_PUL     (1 << 1) /* Program memory unlocked flag */
+
+/* Data EEPROM Address Range (128 Bytes on STM8S003F3) */
+#define EEPROM_BASE_ADDR    0x4000
+#define EEPROM_END_ADDR     0x407F
+
+/* Flash DUKR Keys for Data EEPROM Unlock (MASS Keys) */
+#define FLASH_RASS_KEY1     0xAE
+#define FLASH_RASS_KEY2     0x56
+
+/* ========================================================================== */
 /* Pin Mappings & Definitions theo so do ket noi cua nguoi dung             */
 /* ========================================================================== */
 
