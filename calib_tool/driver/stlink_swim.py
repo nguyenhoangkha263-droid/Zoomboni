@@ -152,14 +152,14 @@ class STLinkSwimDriver:
     def read_snapshot(self) -> Optional[DeviceSnapshot]:
         """
         Đọc nhanh 8 word (16 bytes) từ SRAM Mailbox 0x0090.
-        Thực hiện chu trình halt (wait_halt 30) -> read -> resume an toàn và ổn định.
+        Thực hiện chu trình halt (wait_halt 100) -> read -> resume an toàn và ổn định.
         """
         if not self.is_connected:
             return None
 
         try:
-            # 1. Yêu cầu halt và đợi STM8 dừng hẳn (wait_halt 30ms) để tránh lỗi target-not-halted
-            self._send_tcl('capture "halt; wait_halt 30"')
+            # 1. Yêu cầu halt và đợi STM8 dừng hẳn (wait_halt 100ms) để tránh lỗi target-not-halted
+            self._send_tcl('capture "halt; wait_halt 100"')
             try:
                 raw_mem = self._send_tcl("read_memory 0x0090 16 8")
             finally:
@@ -210,7 +210,7 @@ class STLinkSwimDriver:
 
         try:
             # 1. Ghi lenh 0x0001 vao Mailbox CMD (0x0090)
-            self._send_tcl('capture "halt; wait_halt 30"')
+            self._send_tcl('capture "halt; wait_halt 100"')
             try:
                 self._send_tcl("mwh 0x0090 0x0001")
             finally:
@@ -244,7 +244,7 @@ class STLinkSwimDriver:
 
         try:
             # 1. Ghi 4 gia tri Min/Max va gui lenh DONE 0x0002
-            self._send_tcl('capture "halt; wait_halt 30"')
+            self._send_tcl('capture "halt; wait_halt 100"')
             try:
                 self._send_tcl(f"mwh 0x0094 {min1}")
                 self._send_tcl(f"mwh 0x0096 {max1}")

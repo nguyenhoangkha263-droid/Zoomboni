@@ -215,8 +215,8 @@ def test_gui_save_button_reenabled_on_error():
     app.ch2.min_var.set("0")
     app.ch2.max_var.set("1020")
 
-    # Mock messagebox.showerror de khong bi chan boi modal popup
-    with patch("tkinter.messagebox.showerror"):
+    # Mock show_error de khong bi chan boi modal popup
+    with patch("calib_tool.ui.main_window.show_error"):
         app._on_save()
         assert str(app.save_btn.cget("state")) == "disabled"
         end = time.time() + 2

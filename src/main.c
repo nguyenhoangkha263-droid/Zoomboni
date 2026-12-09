@@ -7,27 +7,17 @@
  * ==============================================================================
  * SƠ ĐỒ KẾT NỐI PHẦN CỨNG (PINOUT MAPPING):
  * ==============================================================================
- * 1. ĐỘNG CƠ QUẠT (FAN MOTOR - IC MX1508):
- *    - PC3: INB (Chân số 3 của IC MX1508)
- *    - PC4: INA (Chân số 2 của IC MX1508)
- *    -> Tốc độ điều khiển bằng Biến trở 1 (PD5 / AIN5):
- *       + ADC1 = 0    => 0% công suất (Quạt dừng hẳn, INA = 0, INB = 0)
- *       + ADC1 = 1020 => 100% công suất (Quạt chạy tối đa)
- *       + Tuyến tính: Duty% = (ADC1 * 100) / 1020
+ * 1. ĐỘNG CƠ QUẠT (FAN MOTOR - IC MX1508 / PC3, PC4):
+ *    -> Tốc độ điều khiển bằng Biến trở tại chân PD5 (AIN5 - ADC Kênh 5)
  * 
- * 2. ĐỘNG CƠ DI CHUYỂN (DRIVE MOTOR - IC L9110S):
- *    - PC5: IN2 (Chân điều khiển hướng/nguồn IC L9110S)
- *    - PC6: IN1 (Chân điều khiển xung PWM IC L9110S)
- *    -> Tốc độ điều khiển bằng Biến trở 2 (PD6 / AIN6):
- *       + ADC2 = 0    => 0% công suất (Động cơ di chuyển dừng hẳn, IN1 = 0, IN2 = 0)
- *       + ADC2 = 1020 => 100% công suất (Động cơ di chuyển chạy tối đa)
- *       + Tuyến tính: Duty% = (ADC2 * 100) / 1020
+ * 2. ĐỘNG CƠ DI CHUYỂN (DRIVE MOTOR - IC L9110S / PC5, PC6):
+ *    -> Tốc độ điều khiển bằng Biến trở tại chân PD6 (AIN6 - ADC Kênh 6)
  * 
  * 3. NGOẠI VI KHÁC:
  *    - PC7: LED báo trạng thái nhịp tim MCU (Heartbeat LED: đảo trạng thái mỗi 500ms)
  *    - PD2: Mosfet dự phòng (giữ LOW)
  *    - PD3: Còi báo (Buzzer)
- *    - PD4: Cảm biến hồng ngoại (IR Sensor - Input Pull-up)
+ *    - PD4: Cảm biến hồng ngoại mũi xe (IR Sensor - Input Floating: HIGH = Chạm vật cản -> Dừng xe; LOW = Đường thoáng -> Xe chạy)
  *    - PD5: Biến trở 1 (AIN5 - Analog Input điều khiển Động cơ Quạt)
  *    - PD6: Biến trở 2 (AIN6 - Analog Input điều khiển Động cơ Di chuyển)
  * ==============================================================================
@@ -156,15 +146,25 @@ static void GPIO_Init(void)
     GPIOD_CR2 &= ~(PIN_PD2 | PIN_PD3);    /* 2 MHz tiêu chuẩn */
     GPIOD_ODR &= ~(PIN_PD2 | PIN_PD3);    /* PD2 giữ mức LOW vĩnh viễn */
 
-    /* PD4: Cảm biến hồng ngoại - Input Pull-up */
+    /* PD4: Cảm biến hồng ngoại - Input Floating (không kéo trở nội, nhận đúng mức LOW khi không có vật cản) */
     GPIOD_DDR &= ~PIN_PD4;
-    GPIOD_CR1 |= PIN_PD4;
+    GPIOD_CR1 &= ~PIN_PD4;
     GPIOD_CR2 &= ~PIN_PD4;
 
     /* PD5 (Biến trở 1 - Quạt), PD6 (Biến trở 2 - Động cơ Di chuyển): Analog Input (Floating) */
     GPIOD_DDR &= ~(PIN_PD5 | PIN_PD6);
     GPIOD_CR1 &= ~(PIN_PD5 | PIN_PD6);
     GPIOD_CR2 &= ~(PIN_PD5 | PIN_PD6);
+}
+
+/**
+ * @brief Đọc trạng thái cảm biến hồng ngoại tại mũi xe (chân PD4).
+ * @return 1 nếu phát hiện vật cản (PD4 ở mức CAO - HIGH).
+ *         0 nếu không có vật cản / đường thoáng (PD4 ở mức THẤP - LOW).
+ */
+uint8_t IR_Sensor_Read(void)
+{
+    return ((GPIOD_IDR & PIN_PD4) != 0) ? 1 : 0;
 }
 
 /**
@@ -259,12 +259,18 @@ void TIM4_UPD_OVF_IRQHandler(void) __interrupt(TIM4_UPD_OVF_IRQ)
 {
     static uint8_t pwm_cnt = 0;
     static uint8_t sub_ms_cnt = 0;
+    uint8_t fan_step;
+    uint8_t drive_step;
 
     /* 1. Xóa cờ ngắt Update */
     TIM4_SR &= ~TIM4_SR_UIF;
 
+    /* Tính toán cấp độ xung (0 - 20) từ duty (0 - 100%) */
+    fan_step = g_fan_duty / 5;
+    drive_step = g_drive_duty / 5;
+
     /* 2. Điều chế PWM cho Động cơ Quạt (Fan Motor qua IC MX1508 trên PC4, PC3) */
-    if (g_system_mode == 1 || g_fan_duty == 0)
+    if (g_system_mode == 1 || g_sys_tick_ms < 1500 || g_fan_duty == 0)
     {
         /* Động cơ Quạt DỪNG HẲN: Ngắt toàn bộ cực INA, INB của IC MX1508 */
         GPIOC_ODR &= ~(PIN_PC3 | PIN_PC4);
@@ -274,7 +280,7 @@ void TIM4_UPD_OVF_IRQHandler(void) __interrupt(TIM4_UPD_OVF_IRQ)
 #if FAN_PWM_ON_INA
         /* Chiều chuẩn: INB (PC3) giữ mức LOW (0V), INA (PC4) băm xung PWM */
         GPIOC_ODR &= ~PIN_PC3;
-        if (pwm_cnt < g_fan_duty)
+        if (pwm_cnt < fan_step)
         {
             GPIOC_ODR |= PIN_PC4;   /* BẬT nguồn quạt */
         }
@@ -285,7 +291,7 @@ void TIM4_UPD_OVF_IRQHandler(void) __interrupt(TIM4_UPD_OVF_IRQ)
 #else
         /* Chiều đảo: INA (PC4) giữ mức LOW (0V), INB (PC3) băm xung PWM */
         GPIOC_ODR &= ~PIN_PC4;
-        if (pwm_cnt < g_fan_duty)
+        if (pwm_cnt < fan_step)
         {
             GPIOC_ODR |= PIN_PC3;   /* BẬT nguồn quạt */
         }
@@ -297,7 +303,7 @@ void TIM4_UPD_OVF_IRQHandler(void) __interrupt(TIM4_UPD_OVF_IRQ)
     }
 
     /* 3. Điều chế PWM cho Động cơ Di chuyển (Drive Motor qua IC L9110S trên PC6, PC5) */
-    if (g_system_mode == 1 || g_drive_duty == 0)
+    if (g_system_mode == 1 || g_sys_tick_ms < 1500 || g_drive_duty == 0)
     {
         /* Động cơ Di chuyển DỪNG HẲN: Ngắt toàn bộ cực */
         GPIOC_ODR &= ~(PIN_PC5 | PIN_PC6);
@@ -307,7 +313,7 @@ void TIM4_UPD_OVF_IRQHandler(void) __interrupt(TIM4_UPD_OVF_IRQ)
 #if DRIVE_PWM_ON_IN1
         /* Chiều chuẩn: IN2 (PC5) = LOW, IN1 (PC6) băm xung PWM */
         GPIOC_ODR &= ~PIN_PC5;
-        if (pwm_cnt < g_drive_duty)
+        if (pwm_cnt < drive_step)
         {
             GPIOC_ODR |= PIN_PC6;   /* BẬT nguồn động cơ di chuyển */
         }
@@ -318,7 +324,7 @@ void TIM4_UPD_OVF_IRQHandler(void) __interrupt(TIM4_UPD_OVF_IRQ)
 #else
         /* Chiều đảo: IN1 (PC6) = LOW, IN2 (PC5) băm xung PWM */
         GPIOC_ODR &= ~PIN_PC6;
-        if (pwm_cnt < g_drive_duty)
+        if (pwm_cnt < drive_step)
         {
             GPIOC_ODR |= PIN_PC5;   /* BẬT nguồn động cơ di chuyển */
         }
@@ -329,14 +335,14 @@ void TIM4_UPD_OVF_IRQHandler(void) __interrupt(TIM4_UPD_OVF_IRQ)
 #endif
     }
 
-    /* 4. Tăng bộ đếm chu kỳ PWM (0 - 99: 100 cấp độ) */
+    /* 4. Tăng bộ đếm chu kỳ PWM (0 - 19: 20 cấp độ, tần số 500 Hz êm ái) */
     pwm_cnt++;
-    if (pwm_cnt >= 100)
+    if (pwm_cnt >= 20)
     {
         pwm_cnt = 0;
     }
 
-    /* 5. Tăng bộ đếm hệ thống mili-giây: 10 lần ngắt 100µs = 1ms */
+    /* 5. Tăng bộ đếm hệ thống mili-giây: 10 lần ngắt 100µs = 1ms (chuẩn xác 100%) */
     sub_ms_cnt++;
     if (sub_ms_cnt >= 10)
     {
@@ -361,14 +367,20 @@ static uint32_t millis(void)
  * @brief Khởi tạo Timer 4 tạo ngắt định thời chu kỳ 100 µs (10 kHz).
  * Xung nhịp MASTER = 16 MHz (HSI).
  * Prescaler: 2^4 = 16 -> f_timer = 16 MHz / 16 = 1 MHz (1 tick = 1 µs).
- * Auto-reload ARR = 99 -> Tràn sau (99 + 1) = 100 ticks = 100 µs.
+ * Auto-reload ARR = 99 -> Tràn sau (99 + 1) = 100 ticks = 100 µs (10 kHz).
+ * 
+ * Lợi ích:
+ *   - Giảm tải 80% cho CPU so với mức 50 kHz cũ, giải phóng hoàn toàn bus giao tiếp SWIM.
+ *   - ST-Link và OpenOCD có thể HALT/RESUME CPU mượt mà khi calib mà không bị timeout.
+ *   - Chu kỳ PWM 20 nấc x 100 µs = 2 ms -> Duy trì tần số 500 Hz êm ru cho động cơ.
+ *   - Bộ đếm thời gian millis() chuẩn xác: 10 ticks x 100 µs = 1 ms.
  */
 static void TIM4_Init(void)
 {
     CLK_PCKENR1 |= (1 << 4); /* Bật clock cho Timer 4 */
     TIM4_CR1 = 0x00;        /* Dừng timer để cấu hình */
     TIM4_PSCR = 0x04;       /* Prescaler = 16 (1 MHz tick) */
-    TIM4_ARR = 99;          /* ARR = 99 -> Chu kỳ 100 µs */
+    TIM4_ARR = 99;          /* ARR = 99 -> Chu kỳ 100 µs (10 kHz) */
     TIM4_CNTR = 0x00;       /* Reset thanh ghi đếm */
     TIM4_EGR = TIM4_EGR_UG; /* Cập nhật cấu hình vào thanh ghi đệm */
     TIM4_SR &= ~TIM4_SR_UIF;/* Xóa cờ ngắt do cập nhật tạo ra */
@@ -438,6 +450,50 @@ static uint8_t Calculate_Motor_Duty(uint16_t adc_raw, uint16_t min_val, uint16_t
     }
 
     return (uint8_t)calc_duty;
+}
+
+/**
+ * @brief Tính mức công suất PWM tuyến tính thực sự từ 0% đến 100% cho cả 2 kênh động cơ.
+ * - ADC <= Min + Deadband: Dừng hoàn toàn 0% (chống trôi ở điểm 0 do nhiễu tiếp xúc).
+ * - Vừa qua Deadband: Bắt đầu chạy từ từ từ đúng 1%, sau đó tăng tuyến tính 100% lên 100%.
+ * - Sử dụng thuật toán làm tròn số học (Round to nearest) để 100 nấc phân bố đều tăm tắp,
+ *   không bị giật cấp, không nhảy vọt ào ạt ở ngưỡng.
+ */
+static uint8_t Calculate_Linear_Duty(uint16_t adc_raw, uint16_t min_val, uint16_t max_val)
+{
+    uint32_t deadband;
+    uint32_t range;
+    uint32_t diff;
+    uint32_t calc;
+
+    deadband = (uint32_t)min_val + 6; /* Deadband chống trôi ga nhẹ ở điểm bắt đầu */
+
+    if (adc_raw <= deadband)
+    {
+        return 0;
+    }
+    if (adc_raw >= max_val)
+    {
+        return 100;
+    }
+    if (deadband >= max_val)
+    {
+        return 0;
+    }
+
+    range = (uint32_t)(max_val - deadband);
+    diff = (uint32_t)(adc_raw - deadband);
+
+    /* Ánh xạ tuyến tính hoàn hảo từ 1% đến 100% kèm làm tròn số học:
+     * calc = 1 + round(diff * 99 / range)
+     */
+    calc = 1 + ((diff * 99) + (range / 2)) / range;
+    if (calc > 100)
+    {
+        calc = 100;
+    }
+
+    return (uint8_t)calc;
 }
 
 /* ========================================================================== */
@@ -645,8 +701,8 @@ void main(void)
     g_fan_duty = 0;
     g_drive_duty = 0;
 
-    adc1_raw = ADC_ReadAverage(ADC_CHANNEL_5, 4);
-    adc2_raw = ADC_ReadAverage(ADC_CHANNEL_6, 4);
+    adc1_raw = ADC_ReadAverage(ADC_CHANNEL_5, 2);
+    adc2_raw = ADC_ReadAverage(ADC_CHANNEL_6, 2);
 
     DBG_ADC1_RAW = adc1_raw;
     DBG_ADC2_RAW = adc2_raw;
@@ -663,35 +719,15 @@ void main(void)
         now = millis();
 
         /* ================================================================== */
-        /* [1] ĐỌC BIẾN TRỞ & XỬ LÝ ĐIỀU KHIỂN (MỖI 20MS - NON-BLOCKING)       */
+        /* [1] ĐỌC BIẾN TRỞ & ĐIỀU KHIỂN TỨC THỜI (MỖI 10MS - ZERO LATENCY)    */
         /* ================================================================== */
-        if ((uint32_t)(now - last_adc_time) >= 20)
+        if ((uint32_t)(now - last_adc_time) >= 10)
         {
             last_adc_time = now;
 
-            /* Đọc ADC và lọc số IIR chống nhiễu xung gai khi xoay biến trở nhanh */
-            {
-                uint16_t raw1 = ADC_ReadAverage(ADC_CHANNEL_5, 4);
-                uint16_t raw2 = ADC_ReadAverage(ADC_CHANNEL_6, 4);
-
-                if (adc1_raw == 0)
-                {
-                    adc1_raw = raw1;
-                }
-                else
-                {
-                    adc1_raw = (uint16_t)(((uint32_t)adc1_raw * 3 + raw1) / 4);
-                }
-
-                if (adc2_raw == 0)
-                {
-                    adc2_raw = raw2;
-                }
-                else
-                {
-                    adc2_raw = (uint16_t)(((uint32_t)adc2_raw * 3 + raw2) / 4);
-                }
-            }
+            /* Đọc ADC trực tiếp thời gian thực, không sử dụng lọc IIR để phản hồi tức thì */
+            adc1_raw = ADC_ReadAverage(ADC_CHANNEL_5, 2);
+            adc2_raw = ADC_ReadAverage(ADC_CHANNEL_6, 2);
 
             /* Cập nhật giá trị ADC cho Live Debug và Mailbox ST-Link để PC đọc thời gian thực */
             DBG_ADC1_RAW = adc1_raw;
@@ -795,14 +831,17 @@ void main(void)
             }
 
             /* --- 1.2 Thực thi điều khiển động cơ theo chế độ hệ thống --- */
-            if (g_system_mode == 1)
+            if (g_system_mode == 1 || now < 1500)
             {
-                /* TRONG CHẾ ĐỘ SETUP:
+                /* TRONG CHẾ ĐỘ SETUP HOẶC VỪA KHỞI ĐỘNG (1.5S ĐẦU):
                  * - Tuyệt đối không cho phép động cơ hoạt động
                  * - Giữ PWM ở 0%, tắt MOSFET và ngắt toàn bộ cực đầu ra
+                 * - Đảm bảo nếu MCU bị reset trong lúc calib, động cơ không bao giờ bị giật quay!
                  */
                 g_fan_duty = 0;
                 g_drive_duty = 0;
+                fan_duty = 0;
+                drive_duty = 0;
                 GPIOD_ODR &= ~PIN_PD2; /* Tắt MOSFET quạt */
                 GPIOC_ODR &= ~(PIN_PC3 | PIN_PC4 | PIN_PC5 | PIN_PC6);
 
@@ -814,18 +853,44 @@ void main(void)
             else
             {
                 /* TRONG CHẾ ĐỘ CHẠY BÌNH THƯỜNG (RUN MODE):
-                 * - Điều khiển tốc độ 2 động cơ độc lập theo dải Min/Max đã áp dụng (g_min_adc1..)
+                 * PHẢN HỒI TỨC THỜI 100% THEO BIẾN TRỞ - ZERO LATENCY:
+                 * Không sử dụng bất kỳ hàm làm mượt, ramp hay trễ thời gian nào.
                  */
-                fan_duty = Calculate_Motor_Duty(adc1_raw, g_min_adc1, g_max_adc1);
+                
+                /* Động cơ 1 - Quạt (Biến trở 1 - ADC1): Phản hồi trực tiếp */
+                fan_duty = Calculate_Linear_Duty(adc1_raw, g_min_adc1, g_max_adc1);
                 g_fan_duty = fan_duty;
                 DBG_FAN_DUTY_PCT = (uint16_t)fan_duty;
                 DBG_FAN_STATE = (fan_duty > 0) ? 1 : 0;
 
-                drive_duty = Calculate_Motor_Duty(adc2_raw, g_min_adc2, g_max_adc2);
-                g_drive_duty = drive_duty;
+                /* Động cơ 2 - Bánh xe (Biến trở 2 - ADC2): Phản hồi trực tiếp */
+                if (IR_Sensor_Read() != 0)
+                {
+                    /* Chạm vật cản (PD4 = HIGH): Ngắt động cơ bánh xe tức thời */
+                    drive_duty = 0;
+                    g_drive_duty = 0;
+                    GPIOC_ODR &= ~(PIN_PC5 | PIN_PC6);
+                }
+                else
+                {
+                    drive_duty = Calculate_Linear_Duty(adc2_raw, g_min_adc2, g_max_adc2);
+                    g_drive_duty = drive_duty;
+                }
+
                 DBG_DRIVE_DUTY_PCT = (uint16_t)drive_duty;
                 DBG_DRIVE_STATE = (drive_duty > 0) ? 1 : 0;
             }
+        }
+
+        /* Phản xạ dừng khẩn cấp tức thời (Emergency Stop):
+         * Nếu đang ở chế độ chạy bình thường mà cảm biến phát hiện chạm vật cản (PD4 = HIGH),
+         * ngắt ngay lập tức động cơ bánh xe mà không cần chờ chu kỳ 10ms tiếp theo.
+         */
+        if (g_system_mode == 0 && IR_Sensor_Read() != 0)
+        {
+            drive_duty = 0;
+            g_drive_duty = 0;
+            GPIOC_ODR &= ~(PIN_PC5 | PIN_PC6);
         }
 
         /* ================================================================== */

@@ -24,8 +24,8 @@ ST_CONNECTING = "CONNECTING"
 ST_SETUP = "SETUP"
 ST_SAVING = "SAVING"
 
-# So lan doc that bai lien tiep truoc khi coi la mat ket noi (~2.0s - 2.5s)
-MAX_POLL_FAILURES = 15
+# So lan doc that bai lien tiep truoc khi coi la mat ket noi (~5s - 6s chong nhieu dot bien)
+MAX_POLL_FAILURES = 25
 # So lan doc lai trang thai khi MCU chua kip xu ly CMD_DONE
 SAVE_STATUS_RETRIES = 8
 SAVE_RETRY_DELAY_S = 0.1
@@ -35,7 +35,7 @@ class CalibController:
     def __init__(
         self,
         driver_factory: Optional[Callable[[], Any]] = None,
-        poll_interval: float = 0.20,
+        poll_interval: float = 0.25,
     ):
         self._driver_factory = driver_factory
         self._driver = None
@@ -151,6 +151,14 @@ class CalibController:
                 )
             return
         self._poll_failures = 0
+
+        # CƠ CHẾ KHÓA CỨNG AN TOÀN TỨC THÌ (AUTO-RELOCK WATCHDOG):
+        # Nếu MCU bị reset (ví dụ do sụt áp/nhiễu biến trở) khiến status rơi về RUN_MODE (0x0000),
+        # lập tức gửi lại lệnh ENTER_SETUP để khóa cứng động cơ về 0V ngay lập tức!
+        if snap.status != STATUS_IN_SETUP:
+            self._driver.enter_setup()
+            return
+
         self._emit("snapshot", snap)
 
     def _connection_lost(self, msg: str) -> None:

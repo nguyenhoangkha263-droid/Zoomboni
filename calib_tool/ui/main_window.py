@@ -1,6 +1,5 @@
 import os
 import queue
-import tkinter.messagebox as messagebox
 
 import customtkinter as ctk
 from PIL import Image
@@ -13,6 +12,14 @@ from calib_tool.core.controller import (
     CalibController,
 )
 from calib_tool.core.models import adc_to_duty, adc_to_voltage
+from calib_tool.ui.dialogs import (
+    ask_close_busy,
+    ask_close_in_setup,
+    ask_disconnect,
+    show_error,
+    show_info,
+    show_success,
+)
 from calib_tool.utils.path_helper import get_asset_path
 
 # ==============================================================================
@@ -514,9 +521,9 @@ class CalibApp(ctk.CTk):
             # Re-enable Save button if still in SETUP state
             if self.app_state == ST_SETUP:
                 self.save_btn.configure(state="normal")
-            messagebox.showerror(ev[1], ev[2])
+            show_error(self, str(ev[1]), str(ev[2]))
         elif kind == "saved":
-            messagebox.showinfo("Save Successful", ev[1] + "\n\nMCU has returned to NORMAL MODE.")
+            show_success(self, "Save Successful", f"{ev[1]}\n\nMCU has returned to NORMAL MODE.")
 
     # ----------------------------------------------------------- callbacks
     def _on_connect(self) -> None:
@@ -528,16 +535,10 @@ class CalibApp(ctk.CTk):
             self.ctrl.submit("disconnect")
             return
 
-        ans = messagebox.askyesnocancel(
-            "Disconnect",
-            "How would you like to disconnect ST-Link?\n\n"
-            "• YES: Exit SETUP, motors RESUME with existing config.\n"
-            "• NO: Keep SETUP, motors stay STOPPED (safe).\n"
-            "• CANCEL: Stay in SETUP.",
-        )
-        if ans is None:
+        choice = ask_disconnect(self)
+        if choice is None:
             return
-        if ans:
+        if choice == "resume":
             self.ctrl.submit("exit_setup")
         else:
             self.ctrl.submit("disconnect")
@@ -554,26 +555,20 @@ class CalibApp(ctk.CTk):
         try:
             vals = [int(v.get().strip()) for v in (self.ch1.min_var, self.ch1.max_var, self.ch2.min_var, self.ch2.max_var)]
         except ValueError:
-            messagebox.showerror("Invalid Input", "Min and Max values must be integers.")
+            show_error(self, "Invalid Input", "Min and Max values must be integers (0 - 1023).")
             return
         self.save_btn.configure(state="disabled")
         self.ctrl.submit("save", *vals)
 
     def _on_close(self) -> None:
         if self.app_state == ST_SETUP:
-            ans = messagebox.askyesnocancel(
-                "Exit",
-                "MCU is currently in SETUP mode (motors stopped).\n\n"
-                "Yes: Exit SETUP, keep current configuration, resume motors.\n"
-                "No: Close application, MCU remains in SETUP (motors stopped).\n"
-                "Cancel: Stay.",
-            )
-            if ans is None:
+            choice = ask_close_in_setup(self)
+            if choice is None:
                 return
-            if ans:
+            if choice == "resume":
                 self.ctrl.submit("exit_setup")
         elif self.app_state in (ST_CONNECTING, ST_SAVING):
-            if not messagebox.askyesno("Exit", "Operation in progress. Are you sure you want to exit?"):
+            if not ask_close_busy(self):
                 return
         self.ctrl.shutdown()
         self.destroy()
